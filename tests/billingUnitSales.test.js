@@ -38,7 +38,13 @@ function stubBillingModels({ batch, medicines = {} }) {
   const savedItems = [];
   sequelize.transaction = async () => ({ commit: async () => {}, rollback: async () => {}, LOCK: { UPDATE: "UPDATE" } });
   Invoice.findOne = async () => null;
-  Invoice.create = async (data) => ({ ...data, invoice_id: nextInvoiceId++ });
+  Invoice.create = async (data) => ({
+    ...data,
+    invoice_id: nextInvoiceId++,
+    update: async function (values) {
+      Object.assign(this, values);
+    },
+  });
   InvoiceItem.bulkCreate = async (items) => {
     savedItems.push(...items);
     return items;
@@ -97,6 +103,52 @@ test("full-pack, loose, and mixed billing deduct individual stock once and prese
   }), /Insufficient full-pack stock/);
   assert.equal(batch.quantity, 1);
   assert.equal(savedItems.length, 3);
+});
+
+test("new invoices use the current batch price and snapshot it on the invoice item", async () => {
+  const batch = {
+    stock_id: 35,
+    quantity: 10,
+    units_per_pack: 10,
+    selling_price: "3.25",
+    update: async (values) => Object.assign(batch, values),
+  };
+  const savedItems = stubBillingModels({ batch });
+
+  const result = await billingService.createInvoice({
+    invoice_no: "LATEST-PRICE",
+    items: [{ medicine_id: 11, quantity: 2, unit_price: 1.25 }],
+  }, 4);
+
+  assert.equal(savedItems[0].unit_price, 3.25);
+  assert.equal(savedItems[0].total_price, 6.5);
+  assert.equal(result.invoice.total_amount, 6.5);
+  batch.selling_price = "8.00";
+  assert.equal(savedItems[0].unit_price, 3.25);
+});
+
+test("new invoices bill the explicitly selected batch using its stored price", async () => {
+  const selectedBatch = {
+    stock_id: 36,
+    quantity: 5,
+    units_per_pack: 1,
+    selling_price: "4.50",
+    update: async (values) => Object.assign(selectedBatch, values),
+  };
+  const savedItems = stubBillingModels({ batch: selectedBatch });
+  Inventory.findAll = async ({ where }) => {
+    assert.equal(where.stock_id, 36);
+    return [selectedBatch];
+  };
+
+  await billingService.createInvoice({
+    invoice_no: "SELECTED-BATCH-PRICE",
+    items: [{ medicine_id: 11, stock_id: 36, quantity: 1, unit_price: 1 }],
+  }, 4);
+
+  assert.equal(savedItems[0].stock_id, 36);
+  assert.equal(savedItems[0].unit_price, 4.5);
+  assert.equal(savedItems[0].total_price, 4.5);
 });
 
 test("full-pack billing cannot use stock with a different stored pack size", async () => {

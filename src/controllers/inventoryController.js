@@ -93,7 +93,13 @@ exports.updateInventory = async (req, res) => {
       return res.status(400).json({ message: "quantity cannot be negative" });
     }
 
-    const updated = await InventoryService.updateInventory(Number(stock_id), payload, req.user?.pharmacy_id);
+    const updated = await InventoryService.updateInventory(
+      Number(stock_id),
+      payload,
+      req.user?.pharmacy_id,
+      req.user?.user_id,
+      req.user?.username
+    );
     if (!updated) {
       return res.status(404).json({ message: "Inventory batch not found" });
     }
@@ -101,8 +107,116 @@ exports.updateInventory = async (req, res) => {
     res.json({ message: "Inventory updated successfully", data: updated });
   } catch (error) {
     console.error(error);
+    if (error.code === "INVENTORY_ADJUSTMENT_CONFLICT" || error.code === "PRICE_ADJUSTMENT_CONFLICT") {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === "INVENTORY_ADJUSTMENT_INVALID" || error.code === "PRICE_ADJUSTMENT_INVALID") {
+      return res.status(400).json({ message: error.message });
+    }
     const status = error.message && error.message.includes("already exists") ? 400 : 500;
     res.status(status).json({ message: error.message || "Server Error" });
+  }
+};
+
+exports.updateInventoryLocation = async (req, res) => {
+  try {
+    const updated = await InventoryService.updateInventoryLocation(
+      Number(req.params.stock_id),
+      req.body.location,
+      req.user?.pharmacy_id,
+      req.user?.user_id,
+      req.user?.username,
+      req.body.reason
+    );
+    if (!updated) {
+      return res.status(404).json({ message: "Inventory batch not found" });
+    }
+
+    res.json({ message: "Rack location updated successfully", data: updated });
+  } catch (error) {
+    console.error(error);
+    if (error.code === "INVENTORY_ADJUSTMENT_CONFLICT") {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === "INVENTORY_ADJUSTMENT_INVALID") {
+      return res.status(400).json({ message: error.message });
+    }
+    const status = error.message === "location must be between 1 and 100 characters" ? 400 : 500;
+    res.status(status).json({ message: error.message || "Server Error" });
+  }
+};
+
+exports.adjustSellingPrice = async (req, res) => {
+  try {
+    const updated = await InventoryService.adjustSellingPrice(
+      Number(req.params.stock_id),
+      req.body,
+      req.user?.pharmacy_id,
+      req.user?.user_id,
+      req.user?.username
+    );
+    if (!updated) {
+      return res.status(404).json({ message: "Inventory batch not found" });
+    }
+
+    res.json({
+      message: "Selling price updated successfully",
+      data: updated,
+    });
+  } catch (error) {
+    console.error(error);
+    if (error.code === "PRICE_ADJUSTMENT_CONFLICT") {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === "PRICE_ADJUSTMENT_INVALID") {
+      return res.status(400).json({ message: error.message });
+    }
+    res.status(500).json({ message: error.message || "Server Error" });
+  }
+};
+
+exports.adjustInventory = async (req, res) => {
+  try {
+    const updated = await InventoryService.adjustInventory(
+      Number(req.params.stock_id),
+      req.body,
+      req.user?.pharmacy_id,
+      req.user?.user_id,
+      req.user?.username
+    );
+    if (!updated) {
+      return res.status(404).json({ message: "Inventory batch not found" });
+    }
+
+    res.json({ message: "Inventory adjustment saved successfully", data: updated });
+  } catch (error) {
+    console.error(error);
+    if (error.code === "INVENTORY_ADJUSTMENT_CONFLICT" || error.code === "PRICE_ADJUSTMENT_CONFLICT") {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === "INVENTORY_ADJUSTMENT_INVALID" || error.code === "PRICE_ADJUSTMENT_INVALID") {
+      return res.status(400).json({ message: error.message });
+    }
+    res.status(500).json({ message: error.message || "Server Error" });
+  }
+};
+
+exports.getInventoryAdjustmentHistory = async (req, res) => {
+  try {
+    const rawStockId = req.query.stock_id;
+    const stockId = rawStockId === undefined ? null : Number(rawStockId);
+    if (stockId !== null && (!Number.isInteger(stockId) || stockId <= 0)) {
+      return res.status(400).json({ message: "stock_id must be a positive integer" });
+    }
+
+    const history = await InventoryService.getInventoryAdjustmentHistory(
+      req.user?.pharmacy_id,
+      stockId
+    );
+    res.json(history);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: error.message || "Server Error" });
   }
 };
 

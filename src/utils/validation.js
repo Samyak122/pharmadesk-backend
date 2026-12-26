@@ -46,11 +46,65 @@ const inventoryUpdateSchema = Joi.object({
   quantity: nonNegativeIntSchema.optional(),
   units_per_pack: positiveIntSchema.optional(),
   unit_cost: Joi.number().min(0).optional(),
-  selling_price: Joi.number().min(0).optional(),
+  selling_price: Joi.forbidden(),
   min_stock: nonNegativeIntSchema.optional(),
-  location: Joi.string().trim().max(100).optional(),
+  location: Joi.string().trim().min(1).max(100).optional(),
   is_narcotic: Joi.boolean().optional(),
   is_schedule_h1: Joi.boolean().optional(),
+  reason: Joi.string().trim().max(500).allow("").optional(),
+});
+
+const inventoryLocationUpdateSchema = Joi.object({
+  location: Joi.string().trim().min(1).max(100).required(),
+  reason: Joi.string().trim().max(500).allow("").optional(),
+});
+
+const inventoryPriceAdjustmentSchema = Joi.object({
+  new_selling_price: Joi.number().min(0).max(9999999999.99).precision(2).strict().required(),
+  expected_selling_price: Joi.number().min(0).max(9999999999.99).precision(2).strict().required(),
+  scope: Joi.string().valid("selected_batch", "all_batches").required(),
+  reason: Joi.string().trim().max(500).allow("").optional(),
+});
+
+const inventoryAdjustmentSchema = Joi.object({
+  adjustment_type: Joi.string().valid("quantity", "schedule_h1", "narcotic", "rack_location", "selling_price").required(),
+  new_value: Joi.alternatives().conditional("adjustment_type", {
+    switch: [
+      { is: Joi.valid("quantity", "schedule_h1", "narcotic"), then: nonNegativeIntSchema.required() },
+      { is: "rack_location", then: Joi.string().trim().min(1).max(100).required() },
+      { is: "selling_price", then: Joi.number().min(0).max(9999999999.99).precision(2).strict().required() },
+    ],
+    otherwise: Joi.forbidden(),
+  }),
+  expected_value: Joi.alternatives().conditional("adjustment_type", {
+    switch: [
+      { is: Joi.valid("quantity", "schedule_h1", "narcotic"), then: nonNegativeIntSchema.required() },
+      { is: "rack_location", then: Joi.string().trim().max(100).allow("").required() },
+      { is: "selling_price", then: Joi.number().min(0).max(9999999999.99).precision(2).strict().required() },
+    ],
+    otherwise: Joi.forbidden(),
+  }),
+  new_units_per_pack: Joi.when("adjustment_type", {
+    is: "quantity",
+    then: positiveIntSchema.optional(),
+    otherwise: Joi.forbidden(),
+  }),
+  expected_units_per_pack: Joi.when("new_units_per_pack", {
+    is: Joi.exist(),
+    then: positiveIntSchema.required(),
+    otherwise: Joi.forbidden(),
+  }),
+  reason: Joi.string().trim().min(1).max(500).required(),
+  authorization_reference: Joi.when("adjustment_type", {
+    is: Joi.valid("schedule_h1", "narcotic"),
+    then: Joi.string().trim().min(1).max(200).required(),
+    otherwise: Joi.string().trim().max(200).allow("").optional(),
+  }),
+  scope: Joi.when("adjustment_type", {
+    is: "selling_price",
+    then: Joi.string().valid("selected_batch", "all_batches").required(),
+    otherwise: Joi.forbidden(),
+  }),
 });
 
 const customerSchema = Joi.object({
@@ -121,6 +175,7 @@ const createMedicineSchema = Joi.object({
 
 const invoiceItemSchema = Joi.object({
   medicine_id: positiveIntSchema.required(),
+  stock_id: positiveIntSchema.optional(),
   quantity: positiveIntSchema.required(),
   unit_price: Joi.number().min(0).required(),
   discount_amount: Joi.number().min(0).optional(),
@@ -175,6 +230,9 @@ module.exports = {
   authLoginSchema,
   inventorySchema,
   inventoryUpdateSchema,
+  inventoryLocationUpdateSchema,
+  inventoryPriceAdjustmentSchema,
+  inventoryAdjustmentSchema,
   customerSchema,
   purchaseSchema,
   settingsSchema,

@@ -14,6 +14,7 @@ const reportRoutes = require("./routes/reportRoutes");
 const settingsRoutes = require("./routes/settingsRoutes");
 const authRoutes = require("./routes/authRoutes");
 const contactRoutes = require("./routes/contactRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
 const Medicine = require("./models/Medicine");
 const Inventory = require("./models/Inventory");
@@ -26,13 +27,31 @@ const InvoiceItem = require("./models/InvoiceItem");
 const User = require("./models/User");
 const Pharmacy = require("./models/Pharmacy");
 const PharmacySetting = require("./models/PharmacySetting");
+require("./models/InventoryAdjustmentHistory");
 
 const { authenticateToken, authorizeRoles } = require("./middleware/authMiddleware");
 
 const app = express();
 
-app.use(cors());
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const allowed = (process.env.ADMIN_FRONTEND_URL || "https://genpharma.vercel.app")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (allowed.includes(origin) || process.env.NODE_ENV !== "production") return callback(null, true);
+    return callback(new Error("Origin not allowed"));
+  },
+  credentials: true,
+}));
 app.use(express.json());
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/contact", contactRoutes);
@@ -45,6 +64,7 @@ app.use("/api/billing", authenticateToken, billingRoutes);
 app.use("/api/dashboard", authenticateToken, dashboardRoutes);
 app.use("/api/reports", authenticateToken, reportRoutes);
 app.use("/api/settings", authenticateToken, settingsRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/", (req, res) => {
   res.send("PharmaDesk Backend Running 🚀");

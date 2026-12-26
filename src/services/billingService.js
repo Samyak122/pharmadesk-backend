@@ -178,7 +178,6 @@ async function createInvoice(payload, pharmacyId) {
     throw new Error("Invoice number already exists in your pharmacy.");
   }
 
-  const totals = calculateBillTotals(normalizedItems, gst_percent, discount_amount);
   const transaction = await sequelize.transaction();
 
   try {
@@ -188,9 +187,9 @@ async function createInvoice(payload, pharmacyId) {
         pharmacy_id: pharmacyId,
         invoice_no,
         invoice_date: invoice_date || new Date(),
-        total_amount: totals.totalAmount,
-        discount_amount: totals.discountAmount,
-        gst_amount: totals.gstAmount,
+        total_amount: 0,
+        discount_amount: 0,
+        gst_amount: 0,
         payment_method,
         payment_status,
         notes,
@@ -199,6 +198,7 @@ async function createInvoice(payload, pharmacyId) {
     );
 
     const createdItems = [];
+    const pricedItems = [];
 
     for (const item of normalizedItems) {
       const medicineId = item.medicine_id;
@@ -215,12 +215,14 @@ async function createInvoice(payload, pharmacyId) {
       let availableBatches = await Inventory.findAll({
         where: {
           medicine_id: medicineId,
+          ...(item.stock_id ? { stock_id: item.stock_id } : {}),
           pharmacy_id: pharmacyId,
           is_active: true,
           quantity: { [Op.gt]: 0 },
         },
         order: [["expiry_date", "ASC"]],
         transaction,
+        lock: transaction.LOCK?.UPDATE,
       });
       const sale = { ...item, medicine_id: medicineId };
       if (sale.usesPacks) {
@@ -237,7 +239,7 @@ async function createInvoice(payload, pharmacyId) {
       for (const allocation of allocations) {
         const batch = allocation.batch;
         const quantityFromBatch = allocation.quantity;
-        const unitPrice = Number(item.unit_price || batch.selling_price || 0);
+        const unitPrice = Number(batch.selling_price || 0);
         const totalPrice = Number((quantityFromBatch * unitPrice).toFixed(2));
 
         await batch.update({ quantity: Number(batch.quantity || 0) - quantityFromBatch }, { transaction });
@@ -255,11 +257,27 @@ async function createInvoice(payload, pharmacyId) {
           is_narcotic: Boolean(medicine?.is_narcotic ?? item.is_narcotic ?? false),
           is_schedule_h1: Boolean(medicine?.is_schedule_h1 ?? item.is_schedule_h1 ?? false),
         });
+        pricedItems.push({ quantity: quantityFromBatch, unit_price: unitPrice });
       }
 
       const savedItems = await InvoiceItem.bulkCreate(invoiceItemPayloads, { transaction });
       createdItems.push(...savedItems);
     }
+
+    const itemDiscountAmount = normalizedItems.reduce(
+      (sum, item) => sum + Number(item.discount_amount || 0),
+      0
+    );
+    const totals = calculateBillTotals(
+      pricedItems,
+      gst_percent,
+      Number(discount_amount || itemDiscountAmount)
+    );
+    await invoice.update({
+      total_amount: totals.totalAmount,
+      discount_amount: totals.discountAmount,
+      gst_amount: totals.gstAmount,
+    }, { transaction });
 
     await transaction.commit();
     return {
