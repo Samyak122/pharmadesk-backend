@@ -35,12 +35,12 @@ const app = express();
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
+    if (!origin) return callback(null, false);
     const allowed = (process.env.ADMIN_FRONTEND_URL || "https://genpharma.vercel.app")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean);
-    if (allowed.includes(origin) || process.env.NODE_ENV !== "production") return callback(null, true);
+    if (allowed.includes(origin) || process.env.NODE_ENV !== "production") return callback(null, origin);
     return callback(new Error("Origin not allowed"));
   },
   credentials: true,

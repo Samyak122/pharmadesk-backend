@@ -33,6 +33,11 @@ function clearSessionCookie(res) {
 }
 
 function requireSuperAdmin(req, res, next) {
+  const jwtSecret = process.env.ADMIN_JWT_SECRET;
+  if (!jwtSecret) {
+    return res.status(503).json({ message: "Admin authentication is not configured" });
+  }
+
   const token =
     getCookie(req, COOKIE_NAME) ||
     (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -42,7 +47,7 @@ function requireSuperAdmin(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, process.env.ADMIN_JWT_SECRET || process.env.JWT_SECRET);
+    const payload = jwt.verify(token, jwtSecret);
     if (payload.kind !== "super_admin" || payload.role !== "SuperAdmin") {
       return res.status(403).json({ message: "Forbidden" });
     }
@@ -63,6 +68,11 @@ async function audit(action, adminId, adminName, targetType, targetId, details) 
 }
 
 router.post("/auth/login", async (req, res) => {
+  const jwtSecret = process.env.ADMIN_JWT_SECRET;
+  if (!jwtSecret) {
+    return res.status(503).json({ message: "Admin authentication is not configured" });
+  }
+
   const username = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   const now = Date.now();
@@ -77,7 +87,7 @@ router.post("/auth/login", async (req, res) => {
 
   try {
     const [rows] = await sequelize.query(
-      `SELECT * FROM super_admins WHERE lower(username) = ? AND is_active = true`,
+      `SELECT * FROM public.super_admins WHERE lower(username) = ? AND is_active = true`,
       { replacements: [username] }
     );
     const admin = rows[0];
@@ -106,7 +116,7 @@ router.post("/auth/login", async (req, res) => {
 
     loginFailures.delete(key);
     await sequelize.query(
-      `UPDATE super_admins SET last_login_at = NOW(), failed_login_attempts = 0 WHERE super_admin_id = ?`,
+      `UPDATE public.super_admins SET last_login_at = NOW(), failed_login_attempts = 0 WHERE super_admin_id = ?`,
       { replacements: [admin.super_admin_id] }
     );
 
@@ -117,7 +127,7 @@ router.post("/auth/login", async (req, res) => {
         adminId: admin.super_admin_id,
         username: admin.username,
       },
-      process.env.ADMIN_JWT_SECRET || process.env.JWT_SECRET,
+      jwtSecret,
       { expiresIn: "8h", issuer: "genpharma-admin" }
     );
     setSessionCookie(res, token);

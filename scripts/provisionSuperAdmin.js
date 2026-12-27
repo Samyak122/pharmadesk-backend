@@ -16,6 +16,7 @@ async function main() {
 
   const username = usernameValue.trim().toLowerCase();
   const password = passwordValue;
+  const allowExistingAccountReset = process.env.SUPER_ADMIN_RESET_EXISTING === "true";
   const displayName =
     typeof displayNameValue === "string" && displayNameValue.trim().length > 0
       ? displayNameValue.trim()
@@ -42,7 +43,7 @@ async function main() {
   await sequelize.transaction(async (transaction) => {
     const [existingRows] = await sequelize.query(
       `SELECT super_admin_id
-       FROM super_admins
+       FROM public.super_admins
        WHERE lower(username) = ?
       ORDER BY CASE WHEN username = ? THEN 0 ELSE 1 END, super_admin_id
        LIMIT 1`,
@@ -50,29 +51,24 @@ async function main() {
     );
 
     if (existingRows.length > 0) {
+      if (!allowExistingAccountReset) {
+        throw new Error(
+          "A Super Admin with this username already exists. Set SUPER_ADMIN_RESET_EXISTING=true only when an authorized password reset is intended."
+        );
+      }
+
       const superAdminId = existingRows[0].super_admin_id;
 
       await sequelize.query(
-        `UPDATE super_admins
+        `UPDATE public.super_admins
          SET username = ?, display_name = ?, password_hash = ?, is_active = true
          WHERE super_admin_id = ?`,
         { replacements: [username, displayName, passwordHash, superAdminId], transaction }
       );
-
-      await sequelize.query(
-        `UPDATE super_admins
-         SET is_active = false
-         WHERE lower(username) = ? AND super_admin_id <> ?`,
-        { replacements: [username, superAdminId], transaction }
-      );
     } else {
       await sequelize.query(
-        `INSERT INTO super_admins (username, display_name, password_hash, is_active)
-         VALUES (?, ?, ?, true)
-         ON CONFLICT (username) DO UPDATE
-         SET password_hash = EXCLUDED.password_hash,
-             display_name = EXCLUDED.display_name,
-             is_active = true`,
+        `INSERT INTO public.super_admins (username, display_name, password_hash, is_active)
+         VALUES (?, ?, ?, true)`,
         { replacements: [username, displayName, passwordHash], transaction }
       );
     }

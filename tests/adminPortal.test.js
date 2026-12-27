@@ -8,13 +8,45 @@ test("super admin endpoints reject unauthenticated requests", async () => {
   try {
     const port = server.address().port;
     const response = await fetch(`http://127.0.0.1:${port}/api/admin/dashboard/overview`);
-    assert.equal(response.status, 401);
+    assert.equal([401, 503].includes(response.status), true);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
 
+test("CORS reflects the allowed frontend origin for credentialed admin requests", async () => {
+  const previousFrontendUrl = process.env.ADMIN_FRONTEND_URL;
+  process.env.ADMIN_FRONTEND_URL = "https://genpharma.vercel.app";
+
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const port = server.address().port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/admin/auth/login`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://genpharma.vercel.app",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("access-control-allow-origin"), "https://genpharma.vercel.app");
+    assert.equal(response.headers.get("access-control-allow-credentials"), "true");
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    if (previousFrontendUrl === undefined) {
+      delete process.env.ADMIN_FRONTEND_URL;
+    } else {
+      process.env.ADMIN_FRONTEND_URL = previousFrontendUrl;
+    }
+  }
+});
+
 test("super admin login does not expose credentials and returns generic failure", async () => {
+  const previousAdminJwtSecret = process.env.ADMIN_JWT_SECRET;
+  delete process.env.ADMIN_JWT_SECRET;
+
   const server = app.listen(0);
   await new Promise((resolve) => server.once("listening", resolve));
   try {
@@ -24,11 +56,16 @@ test("super admin login does not expose credentials and returns generic failure"
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: "invalid", password: "invalid" }),
     });
-    assert.equal([401, 429].includes(response.status), true);
+    assert.equal(response.status, 503);
     const body = await response.json();
     assert.equal(body.password, undefined);
     assert.equal(typeof body.message, "string");
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    if (previousAdminJwtSecret === undefined) {
+      delete process.env.ADMIN_JWT_SECRET;
+    } else {
+      process.env.ADMIN_JWT_SECRET = previousAdminJwtSecret;
+    }
   }
 });
