@@ -1,5 +1,6 @@
 const { DataTypes } = require("sequelize");
 const sequelize = require("../config/database");
+const User = require("./User");
 
 const InventoryAdjustmentHistory = sequelize.define(
   "InventoryAdjustmentHistory",
@@ -34,7 +35,7 @@ const InventoryAdjustmentHistory = sequelize.define(
     adjusted_by: {
       type: DataTypes.INTEGER,
       allowNull: false,
-      references: { model: "users", key: "user_id" },
+      references: { model: User, key: "user_id" },
     },
     adjustment_type: {
       type: DataTypes.STRING(30),
