@@ -9,6 +9,18 @@ const router = express.Router();
 const COOKIE_NAME = "genpharma_admin_session";
 const loginFailures = new Map();
 
+function getAdminJwtSecret() {
+  const secret = process.env.ADMIN_JWT_SECRET;
+  return typeof secret === "string" && secret.trim() ? secret : null;
+}
+
+function respondAdminAuthNotConfigured(res) {
+  console.error("[admin-auth] Required Render environment variable ADMIN_JWT_SECRET is missing.");
+  return res.status(503).json({
+    message: "Admin authentication is not configured. Set ADMIN_JWT_SECRET on the Render backend service.",
+  });
+}
+
 function getCookie(req, name) {
   const cookie = (req.headers.cookie || "")
     .split(";")
@@ -33,9 +45,9 @@ function clearSessionCookie(res) {
 }
 
 function requireSuperAdmin(req, res, next) {
-  const jwtSecret = process.env.ADMIN_JWT_SECRET;
+  const jwtSecret = getAdminJwtSecret();
   if (!jwtSecret) {
-    return res.status(503).json({ message: "Admin authentication is not configured" });
+    return respondAdminAuthNotConfigured(res);
   }
 
   const token =
@@ -68,9 +80,9 @@ async function audit(action, adminId, adminName, targetType, targetId, details) 
 }
 
 router.post("/auth/login", async (req, res) => {
-  const jwtSecret = process.env.ADMIN_JWT_SECRET;
+  const jwtSecret = getAdminJwtSecret();
   if (!jwtSecret) {
-    return res.status(503).json({ message: "Admin authentication is not configured" });
+    return respondAdminAuthNotConfigured(res);
   }
 
   const username = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "";

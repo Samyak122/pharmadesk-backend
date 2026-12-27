@@ -59,7 +59,12 @@ test("super admin login does not expose credentials and returns generic failure"
     assert.equal(response.status, 503);
     const body = await response.json();
     assert.equal(body.password, undefined);
-    assert.equal(typeof body.message, "string");
+    assert.match(body.message, /ADMIN_JWT_SECRET/);
+
+    const sessionResponse = await fetch(`http://127.0.0.1:${port}/api/admin/auth/me`);
+    assert.equal(sessionResponse.status, 503);
+    const sessionBody = await sessionResponse.json();
+    assert.match(sessionBody.message, /ADMIN_JWT_SECRET/);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     if (previousAdminJwtSecret === undefined) {
