@@ -10,6 +10,7 @@ const dbPassword = process.env.DB_PASSWORD;
 const dbHost = process.env.DB_HOST;
 const dbPort = process.env.DB_PORT;
 const dbSsl = process.env.DB_SSL === "true";
+const connectionTimeoutMillis = 10000;
 
 let sequelize;
 
@@ -17,7 +18,15 @@ if (databaseUrl) {
   sequelize = new Sequelize(databaseUrl, {
     dialect: "postgres",
     logging: false,
+    pool: {
+      max: 5,
+      min: 0,
+      acquire: 15000,
+      idle: 10000,
+    },
+    retry: { max: 0 },
     dialectOptions: {
+      connectionTimeoutMillis,
       ssl: {
         require: true,
         rejectUnauthorized: false,
@@ -30,14 +39,24 @@ if (databaseUrl) {
     port: dbPort ? Number(dbPort) : 5432,
     dialect: "postgres",
     logging: false,
-    dialectOptions: dbSsl
-      ? {
+    pool: {
+      max: 5,
+      min: 0,
+      acquire: 15000,
+      idle: 10000,
+    },
+    retry: { max: 0 },
+    dialectOptions: {
+      connectionTimeoutMillis,
+      ...(dbSsl
+        ? {
           ssl: {
             require: true,
             rejectUnauthorized: false,
           },
         }
-      : undefined,
+        : {}),
+    },
   });
 } else {
   throw new Error(

@@ -71,19 +71,48 @@ app.get("/", (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
+const HOST = "0.0.0.0";
 
-async function startServer() {
+function getSafeErrorCode(error) {
+  const cause = error?.original || error?.parent || error;
+  return cause?.code || error?.name || "UNKNOWN";
+}
+
+async function reportStartupFailure(phase, error) {
+  console.error(`[startup] ${phase} failed (${getSafeErrorCode(error)}).`);
+  try {
+    await sequelize.close();
+  } catch (closeError) {
+    console.error(`[startup] Database cleanup failed (${getSafeErrorCode(closeError)}).`);
+  }
+  process.exitCode = 1;
+}
+
+function listen(port) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, HOST, () => resolve(server));
+    server.once("error", reject);
+  });
+}
+
+async function startServer(port = PORT) {
+  console.log("[startup] Authenticating database connection.");
   try {
     await sequelize.authenticate();
-    console.log("Database Connected Successfully");
-    await sequelize.sync();
-    console.log("Database synced");
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-    });
   } catch (err) {
-    console.error("Database Connection Failed");
-    console.error(err);
+    await reportStartupFailure("Database authentication", err);
+    return null;
+  }
+
+  console.log("[startup] Database authentication succeeded.");
+
+  try {
+    const server = await listen(port);
+    console.log(`[startup] Listening on ${HOST}:${server.address().port}.`);
+    return server;
+  } catch (err) {
+    await reportStartupFailure("HTTP listener", err);
+    return null;
   }
 }
 
@@ -92,3 +121,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.startServer = startServer;
