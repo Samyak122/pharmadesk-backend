@@ -6,7 +6,8 @@
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
     "test": "node --test",
-    "provision-admin": "node scripts/provisionSuperAdmin.js"
+    "provision-admin": "node scripts/provisionSuperAdmin.js",
+    "reset-admin-password": "node scripts/resetSuperAdminPassword.js"
   },
   "keywords": [],
   "author": "",
