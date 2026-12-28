@@ -52,14 +52,6 @@ async function registerPharmacyWithAccount(payload, dependencies = {}) {
       { transaction }
     );
 
-    const linkedUser = await UserModel.findOne({
-      where: { pharmacy_id: pharmacy.pharmacy_id },
-      transaction,
-    });
-    if (linkedUser) {
-      throw createRegistrationError("This pharmacy already has a login account.", 409);
-    }
-
     const passwordHash = await hashPassword(password, 10);
     const user = await UserModel.create(
       {

@@ -22,10 +22,11 @@ exports.login = async (req, res) => {
 
 exports.changePassword = async (req, res) => {
   try {
-    const result = await authService.changeInitialPassword(
+    const result = await authService.changePassword(
       req.user.user_id,
       req.body.current_password,
-      req.body.new_password
+      req.body.new_password,
+      req.body.confirm_new_password
     );
     res.json(result);
   } catch (error) {

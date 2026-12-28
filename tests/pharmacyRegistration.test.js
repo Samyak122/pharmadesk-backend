@@ -141,28 +141,23 @@ test("keeps Super Admin usernames reserved for the separate admin authentication
   assert.equal(state.users.length, 0);
 });
 
-test("does not create another account for a pharmacy that already has one", async () => {
+test("supports multiple user accounts linked to the same pharmacy", async () => {
   const existingPharmacy = { pharmacy_id: 40, pharmacy_name: "Existing Pharmacy" };
   const existingUser = { user_id: 8, username: "old-user", pharmacy_id: 40, role: "Pharmacist" };
   const { state, dependencies } = createRegistrationDependencies({
     pharmacies: [existingPharmacy],
     users: [existingUser],
   });
-  dependencies.Pharmacy.create = async (values, { transaction }) => {
-    const pharmacy = { ...existingPharmacy, ...values };
-    transaction.staged.pharmacy = pharmacy;
-    return pharmacy;
-  };
+  dependencies.Pharmacy.create = async () => existingPharmacy;
 
-  await assert.rejects(
-    pharmacyRegistrationService.registerPharmacyWithAccount(
-      { ...registration, username: "new-user" },
-      dependencies
-    ),
-    { statusCode: 409 }
+  const result = await pharmacyRegistrationService.registerPharmacyWithAccount(
+    { ...registration, username: "new-user" },
+    dependencies
   );
+  assert.equal(result.account.pharmacy_id, existingPharmacy.pharmacy_id);
   assert.deepEqual(state.pharmacies, [existingPharmacy]);
-  assert.deepEqual(state.users, [existingUser]);
+  assert.equal(state.users.length, 2);
+  assert.ok(state.users.every((user) => user.pharmacy_id === existingPharmacy.pharmacy_id));
 });
 
 test("rolls back the pharmacy insert when account creation fails", async () => {
@@ -201,10 +196,10 @@ test("validates pharmacy registration fields and password mode", () => {
   assert.ok(registerPharmacySchema.validate({ ...registration, username: "" }).error);
 });
 
-test("User model declares one account per pharmacy", () => {
-  assert.ok(User.options.indexes.some((index) => (
-    index.unique && index.fields.length === 1 && index.fields[0] === "pharmacy_id"
-  )));
+test("User model supports multiple accounts per pharmacy", () => {
+  assert.equal(User.options.indexes.some((index) => (
+    index.unique && index.fields.includes("pharmacy_id")
+  )), false);
 });
 
 test("pharmacy registration endpoints reject non-Super-Admin sessions", async () => {
@@ -346,7 +341,8 @@ test("temporary login is restricted to password change and tenant data remains p
       },
       body: JSON.stringify({
         current_password: temporaryPassword,
-        new_password: "permanent-pharmacist-password",
+        new_password: "Permanent-Pass123!",
+        confirm_new_password: "Permanent-Pass123!",
       }),
     });
     assert.equal(changeResponse.status, 200);
@@ -354,7 +350,7 @@ test("temporary login is restricted to password change and tenant data remains p
 
     const permanentLogin = await authService.loginUser({
       username: user.username,
-      password: "permanent-pharmacist-password",
+      password: "Permanent-Pass123!",
     });
     assert.equal(permanentLogin.user.pharmacy_id, 11);
     const otherPharmacyResponse = await fetch(`http://127.0.0.1:${port}/api/customers/55`, {

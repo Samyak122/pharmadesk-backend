@@ -8,6 +8,8 @@ test('settings schema accepts pharmacy profile fields', () => {
     owner_name: 'Dr. Shah',
     gstin: '29ABCDE1234F1Z5',
     drug_license_number: 'DL-001',
+    license_number: 'PL-001',
+    license_expiry_date: '2027-12-31',
     address_line_1: '12 Main Street',
     city: 'Bengaluru',
     state: 'Karnataka',
@@ -22,4 +24,16 @@ test('settings schema accepts pharmacy profile fields', () => {
 
   assert.equal(error, undefined);
   assert.equal(value.pharmacy_name, 'PharmaCare');
+});
+
+test('settings schema permits clearing optional profile fields', () => {
+  const { error } = settingsSchema.validate({
+    pharmacy_name: '',
+    owner_name: '',
+    gstin: '',
+    email: '',
+    logo_url: '',
+  });
+
+  assert.equal(error, undefined);
 });

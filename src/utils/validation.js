@@ -7,6 +7,10 @@ const nonNegativeIntSchema = Joi.number().integer().min(0);
 const dateSchema = Joi.date().iso();
 const nullableDateSchema = Joi.alternatives().try(Joi.date().iso(), Joi.string().isoDate().allow(''), Joi.valid(null)).optional();
 const nullableBooleanSchema = Joi.boolean().optional().allow(null);
+const strongPasswordSchema = Joi.string()
+  .min(10)
+  .max(100)
+  .pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/);
 
 const authRegisterSchema = Joi.object({
   username: Joi.string().trim().min(3).max(50).required(),
@@ -46,8 +50,20 @@ const registerPharmacySchema = Joi.object({
 });
 
 const changePasswordSchema = Joi.object({
-  current_password: Joi.string().min(6).max(100).required(),
-  new_password: Joi.string().min(6).max(100).invalid(Joi.ref("current_password")).required(),
+  current_password: Joi.string().min(6).max(100).required().messages({
+    "string.min": "Current password must contain at least 6 characters.",
+    "any.required": "Current password is required.",
+  }),
+  new_password: strongPasswordSchema.invalid(Joi.ref("current_password")).required().messages({
+    "string.min": "New password must contain at least 10 characters.",
+    "string.pattern.base": "Use uppercase, lowercase, a number, and a symbol in the new password.",
+    "any.invalid": "Choose a password different from your current password.",
+    "any.required": "New password is required.",
+  }),
+  confirm_new_password: Joi.string().valid(Joi.ref("new_password")).required().messages({
+    "any.only": "The new passwords do not match.",
+    "any.required": "Confirm your new password.",
+  }),
 });
 
 const inventorySchema = Joi.object({
@@ -162,25 +178,25 @@ const purchaseSchema = Joi.object({
 });
 
 const settingsSchema = Joi.object({
-  pharmacy_name: Joi.string().trim().max(200).optional(),
-  owner_name: Joi.string().trim().max(200).optional(),
-  gstin: Joi.string().trim().max(100).optional(),
-  drug_license_number: Joi.string().trim().max(100).optional(),
-  license_number: Joi.string().trim().max(100).allow('').optional(),
+  pharmacy_name: Joi.string().trim().max(200).allow('').optional(),
+  owner_name: Joi.string().trim().max(200).allow('').optional(),
+  gstin: Joi.string().trim().max(100).allow('').optional(),
+  drug_license_number: Joi.string().trim().max(100).allow('').optional(),
+  license_number: Joi.string().trim().max(100).allow('').allow(null).optional(),
   license_expiry_date: nullableDateSchema,
   show_drug_classification: nullableBooleanSchema,
-  address_line_1: Joi.string().trim().max(300).optional(),
-  address_line_2: Joi.string().trim().max(300).optional(),
-  city: Joi.string().trim().max(150).optional(),
-  state: Joi.string().trim().max(150).optional(),
-  pin_code: Joi.string().trim().max(20).optional(),
-  phone_number: Joi.string().trim().max(30).optional(),
-  email: emailSchema.optional(),
-  website: Joi.string().trim().max(200).optional(),
-  logo_url: Joi.string().trim().max(500).optional(),
-  invoice_footer: Joi.string().trim().max(1000).optional(),
-  currency: Joi.string().trim().max(20).optional(),
-  timezone: Joi.string().trim().max(100).optional(),
+  address_line_1: Joi.string().trim().max(300).allow('').optional(),
+  address_line_2: Joi.string().trim().max(300).allow('').optional(),
+  city: Joi.string().trim().max(150).allow('').optional(),
+  state: Joi.string().trim().max(150).allow('').optional(),
+  pin_code: Joi.string().trim().max(20).allow('').optional(),
+  phone_number: Joi.string().trim().max(30).allow('').optional(),
+  email: emailSchema.allow('', null).optional(),
+  website: Joi.string().trim().max(200).allow('').optional(),
+  logo_url: Joi.string().trim().max(500).allow('').optional(),
+  invoice_footer: Joi.string().trim().max(1000).allow('').optional(),
+  currency: Joi.string().trim().max(20).allow('').optional(),
+  timezone: Joi.string().trim().max(100).allow('').optional(),
 });
 
 const createMedicineSchema = Joi.object({

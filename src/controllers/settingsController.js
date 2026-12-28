@@ -6,7 +6,10 @@ exports.getSettings = async (req, res) => {
     res.json(settings);
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: "Server Error" });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      message: statusCode < 500 ? error.message : "Server Error",
+    });
   }
 };
 
@@ -16,6 +19,9 @@ exports.updateSettings = async (req, res) => {
     res.json({ message: "Settings updated successfully", data: settings });
   } catch (error) {
     console.error(error);
-    res.status(400).json({ message: error.message || "Server Error" });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      message: statusCode < 500 ? error.message : "Server Error",
+    });
   }
 };

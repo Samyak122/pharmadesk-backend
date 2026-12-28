@@ -34,6 +34,14 @@ const PharmacySetting = sequelize.define(
       type: DataTypes.STRING(100),
       allowNull: true,
     },
+    license_number: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    license_expiry_date: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
     address_line_1: {
       type: DataTypes.STRING(300),
       allowNull: true,

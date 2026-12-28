@@ -148,27 +148,43 @@ async function loginUser(payload) {
   };
 }
 
-async function changeInitialPassword(userId, currentPassword, newPassword) {
+async function changePassword(userId, currentPassword, newPassword, confirmNewPassword) {
   const user = await User.findByPk(userId);
-  if (!user || !user.is_active || !user.must_change_password) {
-    throw new Error("A temporary password change is not required for this account.");
+  if (!user || !user.is_active) {
+    throw new Error("Active user account not found.");
+  }
+  if (newPassword !== confirmNewPassword) {
+    throw new Error("The new passwords do not match.");
+  }
+  if (
+    newPassword.length < 10
+    || !/[a-z]/.test(newPassword)
+    || !/[A-Z]/.test(newPassword)
+    || !/\d/.test(newPassword)
+    || !/[^A-Za-z0-9]/.test(newPassword)
+  ) {
+    throw new Error("Use at least 10 characters with uppercase, lowercase, a number, and a symbol.");
   }
 
   const isValid = await bcrypt.compare(currentPassword, user.password_hash);
   if (!isValid) {
     throw new Error("Current password is incorrect.");
   }
+  if (await bcrypt.compare(newPassword, user.password_hash)) {
+    throw new Error("Choose a password different from your current password.");
+  }
 
   await user.update({
     password_hash: await bcrypt.hash(newPassword, 10),
     must_change_password: false,
   });
-  return { message: "Password changed. Sign in again." };
+  return { message: "Password changed successfully." };
 }
 
 module.exports = {
   registerUser,
   loginUser,
   signToken,
-  changeInitialPassword,
+  changePassword,
+  changeInitialPassword: changePassword,
 };
