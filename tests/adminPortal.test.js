@@ -2,6 +2,30 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const app = require("../src/app");
 
+test("admin route diagnostic lists registered methods and paths without sensitive data", async () => {
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const port = server.address().port;
+    const response = await fetch(`http://127.0.0.1:${port}/debug/admin-routes`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+
+    const body = await response.json();
+    assert.ok(Array.isArray(body.routes));
+    assert.ok(body.routes.some((route) => (
+      route.path === "/pharmacies" && route.methods.includes("POST")
+    )));
+    assert.ok(body.routes.every((route) => (
+      typeof route.path === "string" && Array.isArray(route.methods)
+    )));
+    assert.equal(JSON.stringify(body).includes("password"), false);
+    assert.equal(JSON.stringify(body).includes("secret"), false);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("super admin endpoints reject unauthenticated requests", async () => {
   const server = app.listen(0);
   await new Promise((resolve) => server.once("listening", resolve));

@@ -66,6 +66,21 @@ app.use("/api/reports", authenticateToken, reportRoutes);
 app.use("/api/settings", authenticateToken, settingsRoutes);
 app.use("/api/admin", adminRoutes);
 
+app.get("/debug/admin-routes", (req, res) => {
+  const routes = adminRoutes.stack
+    .filter((layer) => layer.route)
+    .map((layer) => {
+      const methods = Object.entries(layer.route.methods)
+        .filter(([, enabled]) => enabled)
+        .map(([method]) => method === "_all" ? "ALL" : method.toUpperCase())
+        .sort();
+      return { path: layer.route.path, methods };
+    });
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ routes });
+});
+
 app.get("/", (req, res) => {
   res.send("PharmaDesk Backend Running 🚀");
 });
