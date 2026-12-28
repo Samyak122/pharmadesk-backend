@@ -1,9 +1,39 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const bcrypt = require("bcryptjs");
 const sequelize = require("../src/config/database");
 const app = require("../src/app");
-const { readHiddenPassword, resetGenpharmaPassword } = require("../scripts/resetSuperAdminPassword");
+const {
+  confirmTarget,
+  readHiddenPassword,
+  resetGenpharmaPassword,
+} = require("../scripts/resetSuperAdminPassword");
+
+function createTerminal() {
+  const input = new EventEmitter();
+  input.isTTY = true;
+  input.isRaw = false;
+  input.setRawMode = (isRaw) => {
+    input.isRaw = isRaw;
+  };
+  input.resume = () => {};
+  input.pause = () => {};
+
+  const writes = [];
+  const output = {
+    isTTY: true,
+    write: (text) => writes.push(text),
+  };
+  return { input, output, writes };
+}
+
+function typeLine(input, text) {
+  for (const character of text) {
+    input.emit("keypress", character, { name: character.toLowerCase() });
+  }
+  input.emit("keypress", "\r", { name: "return" });
+}
 
 function createResetDatabase() {
   const queries = [];
@@ -93,6 +123,38 @@ test("password reset updates only genpharma ID 1 and the new hash works for logi
 test("hidden password prompt refuses non-interactive input", async () => {
   await assert.rejects(
     readHiddenPassword("Password: ", { isTTY: false }, { write() {} }),
+    /interactive terminal/
+  );
+});
+
+test("confirmation visibly prompts, waits for input, and accepts only RESET", async () => {
+  const { input, output, writes } = createTerminal();
+  const confirmation = confirmTarget(input, output);
+
+  setImmediate(() => typeLine(input, "RESET"));
+  await confirmation;
+
+  assert.match(writes[0], /Type RESET to continue: $/);
+  assert.equal(writes.slice(1, -1).join(""), "RESET");
+
+  const cancelledTerminal = createTerminal();
+  const cancelled = confirmTarget(cancelledTerminal.input, cancelledTerminal.output);
+  setImmediate(() => typeLine(cancelledTerminal.input, "reset"));
+  await assert.rejects(cancelled, /Password reset cancelled/);
+});
+
+test("hidden password input waits for characters without echoing them", async () => {
+  const { input, output, writes } = createTerminal();
+  const passwordInput = readHiddenPassword("New password: ", input, output);
+
+  setImmediate(() => typeLine(input, "private-test-password"));
+  assert.equal(await passwordInput, "private-test-password");
+  assert.deepEqual(writes, ["New password: ", "\n"]);
+});
+
+test("confirmation refuses non-interactive input", async () => {
+  await assert.rejects(
+    confirmTarget({ isTTY: false }, { isTTY: false, write() {} }),
     /interactive terminal/
   );
 });

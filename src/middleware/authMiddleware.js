@@ -19,6 +19,13 @@ function authenticateToken(req, res, next) {
       pharmacy_id: user.pharmacy_id,
     };
 
+    if (
+      normalizedUser.must_change_password &&
+      !(req.baseUrl === "/api/auth" && req.path === "/change-password" && req.method === "POST")
+    ) {
+      return res.status(403).json({ message: "Change your temporary password before continuing." });
+    }
+
     req.user = normalizedUser;
     next();
   });

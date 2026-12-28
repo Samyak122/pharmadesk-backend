@@ -14,6 +14,7 @@ function signToken(user) {
       role: user.role,
       license_number: user.license_number || null,
       license_expiry_date: user.license_expiry_date || null,
+      must_change_password: Boolean(user.must_change_password),
     },
     process.env.JWT_SECRET || "pharmadesk-secret",
     { expiresIn: "8h" }
@@ -110,14 +111,35 @@ async function loginUser(payload) {
       username: user.username,
       email: user.email,
       role: user.role,
+      pharmacy_id: user.pharmacy_id,
       license_number: user.license_number || null,
       license_expiry_date: user.license_expiry_date || null,
+      must_change_password: Boolean(user.must_change_password),
     },
   };
+}
+
+async function changeInitialPassword(userId, currentPassword, newPassword) {
+  const user = await User.findByPk(userId);
+  if (!user || !user.is_active || !user.must_change_password) {
+    throw new Error("A temporary password change is not required for this account.");
+  }
+
+  const isValid = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!isValid) {
+    throw new Error("Current password is incorrect.");
+  }
+
+  await user.update({
+    password_hash: await bcrypt.hash(newPassword, 10),
+    must_change_password: false,
+  });
+  return { message: "Password changed. Sign in again." };
 }
 
 module.exports = {
   registerUser,
   loginUser,
   signToken,
+  changeInitialPassword,
 };

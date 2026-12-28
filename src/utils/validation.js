@@ -28,6 +28,33 @@ const authLoginSchema = Joi.object({
   password: Joi.string().min(6).required(),
 });
 
+const createPharmacistSchema = Joi.object({
+  full_name: Joi.string().trim().min(2).max(150).required(),
+  username: Joi.string().trim().min(3).max(50).required(),
+  password: Joi.string().min(6).max(100).when("generate_temporary_password", {
+    is: true,
+    then: Joi.forbidden(),
+    otherwise: Joi.required(),
+  }),
+  generate_temporary_password: Joi.boolean().default(false),
+  pharmacy_id: positiveIntSchema.required(),
+  phone: Joi.string().trim().max(30).allow("", null).optional(),
+  email: emailSchema.allow("", null).optional(),
+});
+
+const updatePharmacistSchema = Joi.object({
+  full_name: Joi.string().trim().min(2).max(150).optional(),
+  username: Joi.string().trim().min(3).max(50).optional(),
+  pharmacy_id: positiveIntSchema.optional(),
+  phone: Joi.string().trim().max(30).allow("", null).optional(),
+  email: emailSchema.allow("", null).optional(),
+}).min(1);
+
+const changePasswordSchema = Joi.object({
+  current_password: Joi.string().min(6).max(100).required(),
+  new_password: Joi.string().min(6).max(100).invalid(Joi.ref("current_password")).required(),
+});
+
 const inventorySchema = Joi.object({
   medicine_id: positiveIntSchema.required(),
   batch_no: Joi.string().trim().min(1).max(100).required(),
@@ -228,6 +255,9 @@ module.exports = {
   validate,
   authRegisterSchema,
   authLoginSchema,
+  createPharmacistSchema,
+  updatePharmacistSchema,
+  changePasswordSchema,
   inventorySchema,
   inventoryUpdateSchema,
   inventoryLocationUpdateSchema,

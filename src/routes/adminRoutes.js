@@ -3,6 +3,8 @@ const sequelize = require("../config/database");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { authenticator } = require("otplib");
+const { validate, createPharmacistSchema, updatePharmacistSchema } = require("../utils/validation");
+const pharmacistManagementService = require("../services/pharmacistManagementService");
 
 const router = express.Router();
 
@@ -266,6 +268,120 @@ router.patch("/users/:id/status", requireSuperAdmin, async (req, res) => {
     { is_active: isActive }
   );
   res.json({ message: isActive ? "User activated" : "User deactivated" });
+});
+
+router.get("/pharmacists", requireSuperAdmin, async (req, res) => {
+  try {
+    const pharmacists = await pharmacistManagementService.listPharmacists();
+    res.json({ pharmacists });
+  } catch {
+    res.status(503).json({ message: "Pharmacist management is unavailable until its database migration is applied." });
+  }
+});
+
+router.get("/pharmacists/:id", requireSuperAdmin, async (req, res) => {
+  const userId = Number(req.params.id);
+  if (!Number.isInteger(userId) || userId < 1) {
+    return res.status(400).json({ message: "Invalid pharmacist ID." });
+  }
+  try {
+    const pharmacist = await pharmacistManagementService.getPharmacist(userId);
+    if (!pharmacist) return res.status(404).json({ message: "Pharmacist not found." });
+    res.json({ pharmacist });
+  } catch {
+    res.status(503).json({ message: "Pharmacist management is unavailable until its database migration is applied." });
+  }
+});
+
+router.post(
+  "/pharmacists",
+  requireSuperAdmin,
+  validate(createPharmacistSchema),
+  async (req, res) => {
+    try {
+      const result = await pharmacistManagementService.createPharmacist(req.body);
+      await audit(
+        "PHARMACIST_CREATED",
+        req.admin.adminId,
+        req.admin.username,
+        "user",
+        result.pharmacist.user_id,
+        { pharmacy_id: result.pharmacist.pharmacy_id, username: result.pharmacist.username }
+      ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
+      res.status(201).json(result);
+    } catch (error) {
+      const status = error.statusCode || (error.original?.code === "23505" ? 409 : 503);
+      const message = status === 409
+        ? "Username or email already exists."
+        : status === 400
+          ? error.message
+          : status === 503
+            ? "Pharmacist management is unavailable until its database migration is applied."
+            : error.message;
+      res.status(status).json({ message });
+    }
+  }
+);
+
+router.patch(
+  "/pharmacists/:id",
+  requireSuperAdmin,
+  validate(updatePharmacistSchema),
+  async (req, res) => {
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId < 1) {
+      return res.status(400).json({ message: "Invalid pharmacist ID." });
+    }
+    try {
+      const pharmacist = await pharmacistManagementService.updatePharmacist(userId, req.body);
+      if (!pharmacist) return res.status(404).json({ message: "Pharmacist not found." });
+      await audit(
+        "PHARMACIST_UPDATED",
+        req.admin.adminId,
+        req.admin.username,
+        "user",
+        userId,
+        { fields: Object.keys(req.body) }
+      ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
+      res.json({ pharmacist });
+    } catch (error) {
+      const status = error.statusCode || (error.original?.code === "23505" ? 409 : 503);
+      const message = status === 409
+        ? "Username or email already exists."
+        : status === 400
+          ? error.message
+          : status === 503
+            ? "Pharmacist management is unavailable until its database migration is applied."
+            : error.message;
+      res.status(status).json({ message });
+    }
+  }
+);
+
+router.patch("/pharmacists/:id/status", requireSuperAdmin, async (req, res) => {
+  const userId = Number(req.params.id);
+  const isActive = req.body?.is_active;
+  if (!Number.isInteger(userId) || userId < 1) {
+    return res.status(400).json({ message: "Invalid pharmacist ID." });
+  }
+  if (typeof isActive !== "boolean") {
+    return res.status(400).json({ message: "is_active must be a boolean." });
+  }
+  try {
+    const pharmacist = await pharmacistManagementService.setPharmacistStatus(userId, isActive);
+    if (!pharmacist) return res.status(404).json({ message: "Pharmacist not found." });
+    await audit(
+      isActive ? "PHARMACIST_ACTIVATED" : "PHARMACIST_DEACTIVATED",
+      req.admin.adminId,
+      req.admin.username,
+      "user",
+      userId,
+      { is_active: isActive }
+    ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
+    res.json({ pharmacist });
+  } catch {
+    res.status(503).json({ message: "Unable to update pharmacist status." });
+  }
 });
 
 router.get("/audit-logs", requireSuperAdmin, async (req, res) => {

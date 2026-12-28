@@ -15,10 +15,18 @@ const User = sequelize.define(
       allowNull: false,
       unique: true,
     },
+    full_name: {
+      type: DataTypes.STRING(150),
+      allowNull: true,
+    },
     email: {
       type: DataTypes.STRING(150),
       allowNull: true,
       unique: true,
+    },
+    phone: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
     },
     password_hash: {
       type: DataTypes.STRING(255),
@@ -49,6 +57,16 @@ const User = sequelize.define(
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: true,
+    },
+    must_change_password: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    created_at: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: DataTypes.NOW,
     },
   },
   {

@@ -19,3 +19,16 @@ exports.login = async (req, res) => {
     res.status(400).json({ message: error.message || "Server Error" });
   }
 };
+
+exports.changePassword = async (req, res) => {
+  try {
+    const result = await authService.changeInitialPassword(
+      req.user.user_id,
+      req.body.current_password,
+      req.body.new_password
+    );
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ message: error.message || "Unable to change password." });
+  }
+};

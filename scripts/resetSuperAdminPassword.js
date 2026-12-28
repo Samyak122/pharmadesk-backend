@@ -9,6 +9,59 @@ const BCRYPT_ROUNDS = 12;
 
 class ResetCommandError extends Error {}
 
+function readTerminalInput(prompt, { hidden = false, input = process.stdin, output = process.stdout } = {}) {
+  if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== "function") {
+    return Promise.reject(
+      new ResetCommandError("Run this command in an interactive terminal so input can be read safely.")
+    );
+  }
+
+  readline.emitKeypressEvents(input);
+  const previousRawMode = Boolean(input.isRaw);
+  input.setRawMode(true);
+
+  return new Promise((resolve, reject) => {
+    let value = "";
+    let settled = false;
+
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      input.removeListener("keypress", onKeypress);
+      input.removeListener("close", onClose);
+      input.setRawMode(previousRawMode);
+      if (!previousRawMode) input.pause();
+      output.write("\n");
+
+      if (error) reject(error);
+      else resolve(value);
+    };
+
+    const onClose = () => finish(new ResetCommandError("Terminal input ended."));
+
+    const onKeypress = (character, key = {}) => {
+      if (key.ctrl && key.name === "c") {
+        finish(new ResetCommandError("Password reset cancelled."));
+      } else if (key.ctrl && key.name === "d") {
+        finish(new ResetCommandError("Terminal input ended."));
+      } else if (key.name === "return" || key.name === "enter") {
+        finish();
+      } else if (key.name === "backspace") {
+        value = Array.from(value).slice(0, -1).join("");
+        if (!hidden) output.write("\b \b");
+      } else if (character && !key.ctrl && !key.meta) {
+        value += character;
+        if (!hidden) output.write(character);
+      }
+    };
+
+    input.on("keypress", onKeypress);
+    input.once("close", onClose);
+    output.write(prompt);
+    input.resume();
+  });
+}
+
 function validatePassword(password) {
   const characterCount = Array.from(password).length;
   const byteCount = Buffer.byteLength(password, "utf8");
@@ -22,50 +75,7 @@ function validatePassword(password) {
 }
 
 function readHiddenPassword(prompt, input = process.stdin, output = process.stdout) {
-  if (!input.isTTY || typeof input.setRawMode !== "function") {
-    return Promise.reject(
-      new ResetCommandError("Run this command in an interactive terminal so the password can be hidden.")
-    );
-  }
-
-  readline.emitKeypressEvents(input);
-  const previousRawMode = Boolean(input.isRaw);
-  input.setRawMode(true);
-  input.resume();
-  output.write(prompt);
-
-  return new Promise((resolve, reject) => {
-    let password = "";
-    let settled = false;
-
-    const finish = (error) => {
-      if (settled) return;
-      settled = true;
-      input.removeListener("keypress", onKeypress);
-      input.setRawMode(previousRawMode);
-      if (!previousRawMode) input.pause();
-      output.write("\n");
-
-      if (error) reject(error);
-      else resolve(password);
-    };
-
-    const onKeypress = (character, key = {}) => {
-      if (key.ctrl && key.name === "c") {
-        finish(new ResetCommandError("Password reset cancelled."));
-      } else if (key.ctrl && key.name === "d") {
-        finish(new ResetCommandError("Password input ended."));
-      } else if (key.name === "return" || key.name === "enter") {
-        finish();
-      } else if (key.name === "backspace") {
-        password = Array.from(password).slice(0, -1).join("");
-      } else if (character && !key.ctrl && !key.meta) {
-        password += character;
-      }
-    };
-
-    input.on("keypress", onKeypress);
-  });
+  return readTerminalInput(prompt, { hidden: true, input, output });
 }
 
 async function resetGenpharmaPassword(password, database = sequelize) {
@@ -117,24 +127,13 @@ async function resetGenpharmaPassword(password, database = sequelize) {
   });
 }
 
-async function confirmTarget() {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new ResetCommandError("Run this command in an interactive terminal so the reset can be confirmed.");
-  }
-
-  const prompt = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  });
-  try {
-    const answer = await prompt.question(
-      "This will reset the password for Super Admin genpharma (ID 1). Type RESET to continue: "
-    );
-    if (answer !== "RESET") {
-      throw new ResetCommandError("Password reset cancelled.");
-    }
-  } finally {
-    prompt.close();
+async function confirmTarget(input = process.stdin, output = process.stdout) {
+  const answer = await readTerminalInput(
+    "This will reset the password for Super Admin genpharma (ID 1). Type RESET to continue: ",
+    { input, output }
+  );
+  if (answer !== "RESET") {
+    throw new ResetCommandError("Password reset cancelled.");
   }
 }
 
@@ -178,6 +177,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  confirmTarget,
   readHiddenPassword,
   resetGenpharmaPassword,
 };
