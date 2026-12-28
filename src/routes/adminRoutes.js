@@ -3,8 +3,9 @@ const sequelize = require("../config/database");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const { authenticator } = require("otplib");
-const { validate, createPharmacistSchema, updatePharmacistSchema } = require("../utils/validation");
+const { validate, registerPharmacySchema } = require("../utils/validation");
 const pharmacistManagementService = require("../services/pharmacistManagementService");
+const pharmacyRegistrationService = require("../services/pharmacyRegistrationService");
 
 const router = express.Router();
 
@@ -201,12 +202,31 @@ router.get("/pharmacies", requireSuperAdmin, async (req, res) => {
     if (status === "active") statusClause = "AND p.is_active = true";
     if (status === "suspended") statusClause = "AND p.is_active = false";
     const [rows] = await sequelize.query(
-      `SELECT p.*, COUNT(u.user_id)::int AS user_count
+      `SELECT p.*,
+              (SELECT COUNT(*)::int FROM users count_user
+               WHERE count_user.pharmacy_id = p.pharmacy_id) AS user_count,
+              account.user_id, account.username, account.role,
+              account.is_active AS user_is_active,
+              account.license_number, account.license_expiry_date,
+              CASE
+                WHEN (SELECT COUNT(*) FROM users duplicate_user
+                      WHERE duplicate_user.pharmacy_id = p.pharmacy_id) > 1 THEN 'Multiple accounts'
+                WHEN p.is_active = false THEN 'Suspended'
+                WHEN account.is_active = false THEN 'Inactive'
+                WHEN account.user_id IS NULL THEN 'No account'
+                ELSE 'Active'
+              END AS account_status
        FROM pharmacies p
-       LEFT JOIN users u ON u.pharmacy_id = p.pharmacy_id
+       LEFT JOIN LATERAL (
+         SELECT u.user_id, u.username, u.role, u.is_active,
+                u.license_number, u.license_expiry_date
+         FROM users u
+         WHERE u.pharmacy_id = p.pharmacy_id
+         ORDER BY u.user_id
+         LIMIT 1
+       ) account ON true
        WHERE (p.pharmacy_name ILIKE ? OR p.owner_name ILIKE ? OR p.email ILIKE ?)
        ${statusClause}
-       GROUP BY p.pharmacy_id
        ORDER BY p.created_at DESC`,
       { replacements: [search, search, search] }
     );
@@ -216,20 +236,96 @@ router.get("/pharmacies", requireSuperAdmin, async (req, res) => {
   }
 });
 
+router.get("/pharmacies/:id", requireSuperAdmin, async (req, res) => {
+  const pharmacyId = Number(req.params.id);
+  if (!Number.isInteger(pharmacyId) || pharmacyId < 1) {
+    return res.status(400).json({ message: "Invalid pharmacy ID." });
+  }
+  try {
+    const [rows] = await sequelize.query(
+      `SELECT p.*,
+              (SELECT COUNT(*)::int FROM users count_user
+               WHERE count_user.pharmacy_id = p.pharmacy_id) AS user_count,
+              account.user_id, account.username, account.role,
+              account.is_active AS user_is_active, account.license_number,
+              account.license_expiry_date,
+              CASE
+                WHEN (SELECT COUNT(*) FROM users duplicate_user
+                      WHERE duplicate_user.pharmacy_id = p.pharmacy_id) > 1 THEN 'Multiple accounts'
+                WHEN p.is_active = false THEN 'Suspended'
+                WHEN account.user_id IS NULL THEN 'No account'
+                WHEN account.is_active = false THEN 'Inactive'
+                ELSE 'Active'
+              END AS account_status
+       FROM pharmacies p
+       LEFT JOIN LATERAL (
+         SELECT u.user_id, u.username, u.role, u.is_active,
+                u.license_number, u.license_expiry_date
+         FROM users u
+         WHERE u.pharmacy_id = p.pharmacy_id
+         ORDER BY u.user_id
+         LIMIT 1
+       ) account ON true
+       WHERE p.pharmacy_id = ?`,
+      { replacements: [pharmacyId] }
+    );
+    if (!rows.length) return res.status(404).json({ message: "Pharmacy not found." });
+    res.json({ pharmacy: rows[0] });
+  } catch {
+    res.status(503).json({ message: "Pharmacy details are unavailable until the admin migration is applied." });
+  }
+});
+
+router.post(
+  "/pharmacies",
+  requireSuperAdmin,
+  validate(registerPharmacySchema),
+  async (req, res) => {
+    try {
+      const result = await pharmacyRegistrationService.registerPharmacyWithAccount(req.body);
+      await audit(
+        "PHARMACY_REGISTERED",
+        req.admin.adminId,
+        req.admin.username,
+        "pharmacy",
+        result.pharmacy.pharmacy_id,
+        { username: result.account.username }
+      ).catch(() => console.error("[admin-pharmacy] Audit logging failed."));
+      res.status(201).json({ message: "Pharmacy and account registered.", ...result });
+    } catch (error) {
+      const status = error.statusCode || (error.original?.code === "23505" ? 409 : 503);
+      const message = status === 409
+        ? "Username already exists, or this pharmacy already has an account."
+        : status === 503
+          ? "Pharmacy registration is unavailable until the required database migrations are applied."
+          : error.message;
+      res.status(status).json({ message });
+    }
+  }
+);
+
 router.patch("/pharmacies/:id/status", requireSuperAdmin, async (req, res) => {
+  const pharmacyId = Number(req.params.id);
   const isActive = req.body?.is_active;
+  if (!Number.isInteger(pharmacyId) || pharmacyId < 1) {
+    return res.status(400).json({ message: "Invalid pharmacy ID." });
+  }
   if (typeof isActive !== "boolean") return res.status(400).json({ message: "is_active must be a boolean" });
   try {
-    await sequelize.query(
-      `UPDATE pharmacies SET is_active = ?, suspended_at = CASE WHEN ? THEN NULL ELSE NOW() END WHERE pharmacy_id = ?`,
-      { replacements: [isActive, isActive, req.params.id] }
+    const [rows] = await sequelize.query(
+      `UPDATE pharmacies
+       SET is_active = ?, suspended_at = CASE WHEN ? THEN NULL ELSE NOW() END
+       WHERE pharmacy_id = ?
+       RETURNING pharmacy_id`,
+      { replacements: [isActive, isActive, pharmacyId] }
     );
+    if (!rows.length) return res.status(404).json({ message: "Pharmacy not found." });
     await audit(
       isActive ? "PHARMACY_ACTIVATED" : "PHARMACY_SUSPENDED",
       req.admin.adminId,
       req.admin.username,
       "pharmacy",
-      req.params.id,
+      pharmacyId,
       { is_active: isActive }
     );
     res.json({ message: isActive ? "Pharmacy activated" : "Pharmacy suspended" });
@@ -293,95 +389,10 @@ router.get("/pharmacists/:id", requireSuperAdmin, async (req, res) => {
   }
 });
 
-router.post(
-  "/pharmacists",
-  requireSuperAdmin,
-  validate(createPharmacistSchema),
-  async (req, res) => {
-    try {
-      const result = await pharmacistManagementService.createPharmacist(req.body);
-      await audit(
-        "PHARMACIST_CREATED",
-        req.admin.adminId,
-        req.admin.username,
-        "user",
-        result.pharmacist.user_id,
-        { pharmacy_id: result.pharmacist.pharmacy_id, username: result.pharmacist.username }
-      ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
-      res.status(201).json(result);
-    } catch (error) {
-      const status = error.statusCode || (error.original?.code === "23505" ? 409 : 503);
-      const message = status === 409
-        ? "Username or email already exists."
-        : status === 400
-          ? error.message
-          : status === 503
-            ? "Pharmacist management is unavailable until its database migration is applied."
-            : error.message;
-      res.status(status).json({ message });
-    }
-  }
-);
-
-router.patch(
-  "/pharmacists/:id",
-  requireSuperAdmin,
-  validate(updatePharmacistSchema),
-  async (req, res) => {
-    const userId = Number(req.params.id);
-    if (!Number.isInteger(userId) || userId < 1) {
-      return res.status(400).json({ message: "Invalid pharmacist ID." });
-    }
-    try {
-      const pharmacist = await pharmacistManagementService.updatePharmacist(userId, req.body);
-      if (!pharmacist) return res.status(404).json({ message: "Pharmacist not found." });
-      await audit(
-        "PHARMACIST_UPDATED",
-        req.admin.adminId,
-        req.admin.username,
-        "user",
-        userId,
-        { fields: Object.keys(req.body) }
-      ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
-      res.json({ pharmacist });
-    } catch (error) {
-      const status = error.statusCode || (error.original?.code === "23505" ? 409 : 503);
-      const message = status === 409
-        ? "Username or email already exists."
-        : status === 400
-          ? error.message
-          : status === 503
-            ? "Pharmacist management is unavailable until its database migration is applied."
-            : error.message;
-      res.status(status).json({ message });
-    }
-  }
-);
-
-router.patch("/pharmacists/:id/status", requireSuperAdmin, async (req, res) => {
-  const userId = Number(req.params.id);
-  const isActive = req.body?.is_active;
-  if (!Number.isInteger(userId) || userId < 1) {
-    return res.status(400).json({ message: "Invalid pharmacist ID." });
-  }
-  if (typeof isActive !== "boolean") {
-    return res.status(400).json({ message: "is_active must be a boolean." });
-  }
-  try {
-    const pharmacist = await pharmacistManagementService.setPharmacistStatus(userId, isActive);
-    if (!pharmacist) return res.status(404).json({ message: "Pharmacist not found." });
-    await audit(
-      isActive ? "PHARMACIST_ACTIVATED" : "PHARMACIST_DEACTIVATED",
-      req.admin.adminId,
-      req.admin.username,
-      "user",
-      userId,
-      { is_active: isActive }
-    ).catch(() => console.error("[admin-pharmacist] Audit logging failed."));
-    res.json({ pharmacist });
-  } catch {
-    res.status(503).json({ message: "Unable to update pharmacist status." });
-  }
+router.post("/pharmacists", requireSuperAdmin, (_req, res) => {
+  res.status(410).json({
+    message: "Pharmacists can no longer be added to existing pharmacies. Register a pharmacy with its account using POST /api/admin/pharmacies.",
+  });
 });
 
 router.get("/audit-logs", requireSuperAdmin, async (req, res) => {

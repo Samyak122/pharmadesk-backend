@@ -21,6 +21,24 @@ function signToken(user) {
   );
 }
 
+async function assertPharmacyUsernameIsAvailable(username) {
+  try {
+    const [admins] = await sequelize.query(
+      `SELECT super_admin_id
+       FROM public.super_admins
+       WHERE lower(username) = lower(?)
+       LIMIT 1`,
+      { replacements: [username] }
+    );
+    if (admins.length) {
+      throw new Error("Username is reserved for Super Admin authentication.");
+    }
+  } catch (error) {
+    const code = error.original?.code || error.parent?.code || error.code;
+    if (code !== "42P01") throw error;
+  }
+}
+
 async function registerUser(payload) {
   const { username, password, email, role } = payload;
 
@@ -34,6 +52,7 @@ async function registerUser(payload) {
     throw new Error("Username and password are required.");
   }
 
+  await assertPharmacyUsernameIsAvailable(username);
   const existing = await User.findOne({ where: { username } });
   if (existing) {
     throw new Error("Username already exists.");
@@ -92,10 +111,20 @@ async function loginUser(payload) {
     throw new Error("Username and password are required.");
   }
 
-  const user = await User.findOne({ where: { username, is_active: true } });
-  if (!user) {
+  const matchingUsers = await User.findAll({
+    where: { username, is_active: true },
+    include: [{
+      model: Pharmacy,
+      as: "pharmacy",
+      attributes: ["pharmacy_id", "is_active"],
+      where: { is_active: true },
+      required: true,
+    }],
+  });
+  if (matchingUsers.length !== 1) {
     throw new Error("Invalid username or password.");
   }
+  const user = matchingUsers[0];
 
   const isValid = await bcrypt.compare(password, user.password_hash);
   if (!isValid) {

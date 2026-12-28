@@ -33,6 +33,11 @@ const Pharmacy = sequelize.define(
       type: DataTypes.STRING(100),
       allowNull: true,
     },
+    is_active: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
     created_at: {
       type: DataTypes.DATE,
       allowNull: false,

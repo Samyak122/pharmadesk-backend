@@ -72,6 +72,13 @@ const User = sequelize.define(
   {
     tableName: "users",
     timestamps: false,
+    indexes: [
+      {
+        unique: true,
+        name: "users_one_account_per_pharmacy_idx",
+        fields: ["pharmacy_id"],
+      },
+    ],
   }
 );
 
@@ -80,9 +87,9 @@ User.belongsTo(Pharmacy, {
   as: "pharmacy",
 });
 
-Pharmacy.hasMany(User, {
+Pharmacy.hasOne(User, {
   foreignKey: "pharmacy_id",
-  as: "users",
+  as: "user",
 });
 
 module.exports = User;
